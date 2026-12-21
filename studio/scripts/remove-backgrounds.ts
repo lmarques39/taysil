@@ -51,6 +51,7 @@ type Slot = {
   url: string | null
   cutoutOf: string | null
   hasCutout: boolean
+  ref?: string           // "<id>#<key>" for an extra product photo, usable in --only/--skip
 }
 type Result =
   | { kind: 'transparent' }
@@ -60,12 +61,19 @@ type Result =
 const homeFields = CATEGORIES.map((c) => ({ field: categoryFieldName(c.value), title: c.title }))
 
 const QUERY = `{
-  "products": *[_type == "product" && defined(coalesce(image.asset, imageUrl))] | order(name asc) {
+  "products": *[_type == "product" && (defined(coalesce(image.asset, imageUrl)) || count(gallery) > 0)] | order(name asc) {
     _id, name,
     "source": coalesce(image.asset._ref, imageUrl),
     "url": coalesce(image.asset->url, imageUrl),
     cutoutOf,
-    "hasCutout": defined(cutout.asset)
+    "hasCutout": defined(cutout.asset),
+    "gallery": gallery[defined(asset) && defined(_key)]{
+      _key,
+      "source": asset._ref,
+      "url": asset->url,
+      cutoutOf,
+      "hasCutout": defined(cutout.asset)
+    }
   },
   "home": *[_id in ["homePage", "drafts.homePage"]]{
     _id,
@@ -86,7 +94,7 @@ ${homeFields
 
 type Photo = Pick<Slot, 'source' | 'url' | 'cutoutOf' | 'hasCutout'>
 type QueryResult = {
-  products: (Photo & { _id: string; name: string })[]
+  products: (Photo & { _id: string; name: string; gallery: (Photo & { _key: string })[] | null })[]
   home: { _id: string; photos: Record<string, Photo | null> | null }[]
 }
 
@@ -125,12 +133,20 @@ async function cut(source: string, url: string): Promise<Result> {
 }
 
 function slotsFrom(data: QueryResult): Slot[] {
-  const products = data.products.map((p) => ({
-    docId: p._id,
-    path: '',
-    label: `${p.name}${isDraft(p._id) ? ' (rascunho)' : ''}`,
-    ...p,
-  }))
+  // Main photo + one slot per extra photo (cutout/cutoutOf live inside that gallery item)
+  const products = data.products.flatMap(({ gallery, ...p }): Slot[] => {
+    const draft = isDraft(p._id) ? ' (rascunho)' : ''
+    return [
+      { docId: p._id, path: '', label: `${p.name}${draft}`, ...p },
+      ...(gallery ?? []).map(({ _key, ...g }, i) => ({
+        docId: p._id,
+        path: `gallery[_key=="${_key}"].`,
+        label: `${p.name} › imagem ${i + 2}${draft}`,
+        ref: `${baseId(p._id)}#${_key}`,
+        ...g,
+      })),
+    ]
+  })
   const home = data.home.flatMap((doc) =>
     homeFields.map(({ field, title }) => ({
       docId: doc._id,
@@ -186,8 +202,8 @@ async function main() {
   for (const slot of slots) {
     if (!slot.source || !slot.url) continue // homepage category without a chosen photo
     const id = baseId(slot.docId)
-    if (ONLY.size && !ONLY.has(id)) continue
-    if (SKIP.has(id) || SKIP.has(slot.source)) {
+    if (ONLY.size && !ONLY.has(id) && !(slot.ref && ONLY.has(slot.ref))) continue
+    if (SKIP.has(id) || SKIP.has(slot.source) || (slot.ref && SKIP.has(slot.ref))) {
       counts.skipped++
       console.log(`  ${slot.label}: deixada de fora (--skip)`)
       if (slot.hasCutout || slot.cutoutOf) {
@@ -215,7 +231,7 @@ async function main() {
       }
     } else {
       counts.cut++
-      review.set(slot.source, { label: slot.label, id, key: result.key })
+      review.set(slot.source, { label: slot.label, id: slot.ref ?? id, key: result.key })
       if (!DRY_RUN) {
         tx.patch(slot.docId, (p) =>
           p.set({

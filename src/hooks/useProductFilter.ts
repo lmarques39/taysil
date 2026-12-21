@@ -6,7 +6,22 @@ import type { Brand, CategoryId, Product } from '../data/products'
 import { CATEGORIES } from '../data/categories'
 import { sanityClient, PRODUCTS_QUERY } from '../lib/sanity'
 
-export type EnrichedProduct = Product & { categoryLabel: string }
+export type EnrichedProduct = Product & { categoryLabel: string; refs: string }
+
+// References are compared without spaces/hyphens/dots, so "0710 234308" finds "0710-234308 FER"
+const normRef = (s: string) => s.toLowerCase().replace(/[\s\-./]/g, '')
+// "Ref: 0710-234308" lines the client writes at the end of descriptions (sometimes a supplier code)
+const REF_LINE = /\bRef\w*\.?\s*:\s*([^\n|]+)/gi
+const refsOf = (p: Product) =>
+  normRef([p.sku ?? '', ...[...(p.desc ?? '').matchAll(REF_LINE)].map(m => m[1])].join(' '))
+// A word is treated as a reference only if it has a digit, so "fer" doesn't match every "… FER" sku
+const isRefWord = (w: string) => /\d/.test(w) && normRef(w).length >= 4
+
+if (import.meta.env.DEV) {
+  const r = refsOf({ sku: '0701-0104 ELTD', desc: 'Texto...\nMarca: OSRAM | Ref: LEDIL104' } as Product)
+  console.assert(r.includes(normRef('0701 0104')) && r.includes('ledil104'), 'refsOf: sku/desc refs')
+  console.assert(!isRefWord('fer') && !isRefWord('5L') && isRefWord('0710-234308'), 'isRefWord')
+}
 
 export function useProductFilter() {
   const [searchParams, setSearchParams] = useSearchParams()
@@ -42,6 +57,7 @@ export function useProductFilter() {
     products.map(p => ({
       ...p,
       categoryLabel: CATEGORIES.find(c => c.id === p.category)?.label ?? '',
+      refs: refsOf(p),
     }))
   , [products])
 
@@ -68,7 +84,12 @@ export function useProductFilter() {
     let scores: Map<string, { item: EnrichedProduct; score: number }> | null = null
     for (const word of words) {
       const next = new Map<string, { item: EnrichedProduct; score: number }>()
-      for (const { item, score = 0 } of fuse.search(word)) {
+      // Exact reference matches (score 0) rank first; fuzzy matching on numbers would find neighbours
+      const refHits = isRefWord(word)
+        ? enriched.filter(p => p.refs.includes(normRef(word))).map(item => ({ item, score: 0 }))
+        : []
+      for (const { item, score = 0 } of [...refHits, ...fuse.search(word)]) {
+        if (next.has(item.id)) continue
         if (scores && !scores.has(item.id)) continue
         next.set(item.id, { item, score: (scores?.get(item.id)?.score ?? 0) + score })
       }
@@ -76,7 +97,7 @@ export function useProductFilter() {
       if (scores.size === 0) break
     }
     return [...(scores?.values() ?? [])].sort((a, b) => a.score - b.score).map(r => r.item)
-  }, [fuse])
+  }, [fuse, enriched])
 
   const filteredProducts = useMemo(() => {
     let pool: EnrichedProduct[] = searchQuery.trim().length >= 2

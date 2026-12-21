@@ -96,6 +96,24 @@ export const productType = defineType({
       type: 'url',
       description: 'Alternativa ao upload — cole o URL da imagem. A imagem carregada tem prioridade.',
     }),
+    defineField({
+      name: 'gallery',
+      title: 'Imagens adicionais',
+      type: 'array',
+      description: 'Outras fotos do produto (até 4). A imagem principal continua a ser a de cima.',
+      validation: (rule) => rule.max(4),
+      of: [
+        {
+          type: 'image',
+          options: { hotspot: true },
+          // Same automatic cut-out as the main photo (studio/scripts/remove-backgrounds.ts)
+          fields: [
+            defineField({ name: 'cutout', title: 'Foto sem fundo (automática)', type: 'image', readOnly: true }),
+            defineField({ name: 'cutoutOf', title: 'Imagem de origem do recorte', type: 'string', hidden: true, readOnly: true }),
+          ],
+        },
+      ],
+    }),
     // Filled by studio/scripts/remove-backgrounds.ts — the site only uses it while "cutoutOf"
     // still matches the current photo, so replacing the photo never shows an old cut-out.
     defineField({
