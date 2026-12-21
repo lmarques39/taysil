@@ -21,7 +21,12 @@ export const PRODUCTS_QUERY = `*[_type == "product"] | order(_createdAt asc) {
   sku,
   desc,
   // Photo without background made by studio/scripts/remove-backgrounds.ts — only while it matches the current photo
-  "cutout": select(defined(cutoutOf) && cutoutOf == coalesce(image.asset._ref, imageUrl) => cutout.asset->url)
+  "cutout": select(defined(cutoutOf) && cutoutOf == coalesce(image.asset._ref, imageUrl) => cutout.asset->url),
+  // Extra photos, same cut-out rule per photo
+  "gallery": gallery[defined(asset)]{
+    "img": asset->url,
+    "cutout": select(defined(cutoutOf) && cutoutOf == asset._ref => cutout.asset->url)
+  }
 }`
 
 // Homepage category card photos, edited in Studio → "Página Inicial".
