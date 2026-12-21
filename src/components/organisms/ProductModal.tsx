@@ -30,7 +30,14 @@ export default function ProductModal({
   currentIndex?: number
   total?: number
 }) {
-  const { img, cutout, name, brand, sub, desc, categoryLabel, sku } = product
+  const { img, cutout, gallery, name, brand, sub, desc, categoryLabel, sku } = product
+  // Main photo first, then the extra ones; each uses its background-free copy when there is one
+  const images = [img && (cutout ?? img), ...(gallery ?? []).map(g => g.cutout ?? g.img)].filter(Boolean) as string[]
+  // Tied to the product: moving to another product (or back) starts again at its main photo
+  const [selected, setSelected] = useState({ product, index: 0 })
+  if (selected.product !== product) setSelected({ product, index: 0 })
+  const active = selected.product === product ? Math.min(selected.index, images.length - 1) : 0
+  const activeSrc = images[active]
   // Email already mentioning this product and its reference
   const enquiryEmail = productEnquiryEmail(name, sku)
   const Icon = catConfig?.Icon
@@ -131,18 +138,41 @@ export default function ProductModal({
         </button>
 
         <div className="lg:flex lg:items-center lg:gap-10">
-          <div className="flex justify-center mb-5 pt-2 lg:mb-0 lg:pt-0 lg:w-1/2 lg:shrink-0">
-            {img ? (
+          <div className="flex flex-col items-center mb-5 pt-2 lg:mb-0 lg:pt-0 lg:w-1/2 lg:shrink-0">
+            {activeSrc ? (
               <ProductPhoto
-                key={cutout ?? img}
-                src={cutout ?? img}
-                alt={name}
+                key={activeSrc}
+                src={activeSrc}
+                alt={active === 0 ? name : `${name}, imagem ${active + 1}`}
                 loading="eager"
                 className="w-40 h-40 lg:w-full lg:h-96"
               />
             ) : (
               <div className={`w-40 h-40 lg:w-full lg:h-96 ${iconBg ?? 'bg-slate-200'} rounded-2xl flex items-center justify-center`}>
                 {Icon && <Icon size={52} aria-hidden className="text-white opacity-75" />}
+              </div>
+            )}
+            {images.length > 1 && (
+              // Swiping here must not jump to another product
+              <div
+                className="flex flex-wrap justify-center gap-2 mt-3"
+                onTouchStart={e => e.stopPropagation()}
+                onTouchEnd={e => e.stopPropagation()}
+              >
+                {images.map((src, i) => (
+                  <button
+                    key={src}
+                    type="button"
+                    onClick={() => setSelected({ product, index: i })}
+                    aria-label={`Imagem ${i + 1} de ${images.length}`}
+                    aria-current={i === active}
+                    className={`w-11 h-11 lg:w-14 lg:h-14 rounded-lg border-2 bg-white p-1 transition-colors ${
+                      i === active ? 'border-red-600' : 'border-slate-200 hover:border-slate-400'
+                    }`}
+                  >
+                    <ProductPhoto src={src} alt="" className="w-full h-full" />
+                  </button>
+                ))}
               </div>
             )}
           </div>

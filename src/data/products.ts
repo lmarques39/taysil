@@ -24,4 +24,6 @@ export type Product = {
   sku?: string | null
   /** Same photo without background (null until the background-removal script has run) */
   cutout?: string | null
+  /** Extra photos (Studio "Imagens adicionais"), each with its own cut-out */
+  gallery?: { img: string; cutout?: string | null }[] | null
 }

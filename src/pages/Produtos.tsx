@@ -209,7 +209,7 @@ export default function Produtos() {
                 onKeyDown={onSearchKeyDown}
                 onFocus={() => setShowSuggestions(true)}
                 onBlur={() => setTimeout(() => setShowSuggestions(false), 150)}
-                placeholder="Pesquisar produtos... (ex: chave torx, luvas nitrilo)"
+                placeholder="Nome ou referência"
                 className="w-full pl-10 pr-10 py-3 bg-white border border-slate-500 rounded-xl text-sm text-slate-800 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-red-600 focus:border-transparent shadow-sm"
               />
               {searchQuery && (
